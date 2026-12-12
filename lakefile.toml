@@ -1,0 +1,15 @@
+name = "FusibleNumber"
+version = "0.1.0"
+defaultTargets = ["FusibleNumber"]
+
+[leanOptions]
+autoImplicit = false
+relaxedAutoImplicit = false
+
+[[require]]
+name = "mathlib"
+scope = "leanprover-community"
+rev = "v4.33.1"
+
+[[lean_lib]]
+name = "FusibleNumber"
