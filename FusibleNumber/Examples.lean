@@ -2,7 +2,7 @@ module
 public import FusibleNumber
 
 /-!
-# Small values of the fusible gap function
+# Values of the fusible gap function
 
 Given two consecutive fusible numbers `a < b`, fusing each with a suitable
 `u` produces another consecutive pair. Indeed, `conj_7_1` sends any point
@@ -10,8 +10,9 @@ strictly between the new endpoints back to a fusible number in `(a, b)`.
 
 For the examples through `5/2`, we search with a depth bound. The result
 is always a consecutive pair, and each example checks that the pair starts
-at the requested input. For `11/4`, we prove a formula for repeated fusions
-and use the kernel to check where the formula applies.
+at the requested input. For `11/4` and `3`, we count
+repeated fusions symbolically. A single recurrence gives the gap at every
+`3 - 2^(-n)`. We evaluate it at `n = 2` and bound its growth at `n = 10`.
 -/
 
 namespace FusibleNumber
@@ -158,10 +159,11 @@ example : m (17 / 8) = 1 / 2 ^ 13 := gap _ _ 14 (by decide +kernel)
 example : m (9 / 4) = 1 / 2 ^ 17 := gap _ _ 18 (by decide +kernel)
 example : m (5 / 2) = 1 / 2 ^ 51 := gap _ _ 52 (by decide +kernel)
 
-/-! ## The gap at `11/4`
+/-! ## Repeated fusions
 
-For `11/4` we group successive fusions with the same fixed operand.
-The gap is halved at each fusion, so we only need to count them.
+Write `ε i = 2^(-i)`. Each fusion halves the gap, so we can track its
+exponent by counting fusions. We first group runs with a fixed operand,
+then nest such runs to compute the gaps at `3 - ε n` and at `3`.
 -/
 
 private def HasGap (x : ℚ) (e : ℕ) : Prop := Consecutive (x, x + ε e)
@@ -212,75 +214,255 @@ private theorem Row.iterate {c : ℚ} {p k e : ℕ} (r : Row c p) (le : p ≤ k)
     convert step using 1
     linarith [ε_succ p]
 
-/-- A family of rows whose limits themselves approach `c`. -/
-private def Rows (c : ℚ) (a : ℕ) : Prop := ∀ j ≥ a, Row (c - ε (j + 1)) (j + 1)
+/-- Nested families of rows, with all pairs in the interval `[c - ε p, c]`. -/
+private def Rows : ℕ → ℚ → ℕ → Prop
+  | 0, c, p => Row c p
+  | n + 1, c, p => ∀ j > p, Rows n (c - ε j) j
 
-/-- Lift pairs below one with the fixed inputs `1 - ε j`. -/
-private theorem rowsThreeHalves : Rows (3 / 2) 1 := by
-  rintro j hj (_ | i) hi
-  · omega
-  have h0 : ε 0 = 1 := by norm_num [ε]
-  have h := firstRow.lift hj (firstRow i (by omega))
-    (by linarith [ε_anti (show j ≤ i by omega)])
-    (by linarith [ε_anti (Nat.le_succ i)])
-  convert h using 1
-  linarith [ε_succ j, ε_succ i]
-
-/-- Lifting the preceding rows with `1 - ε (j + 2)` gives a new family
-for each `j`, with limits approaching `7/4 - ε (j + 3)`. -/
-private theorem rowsSevenFourths (j : ℕ) : Rows (7 / 4 - ε (j + 3)) (j + 3) := by
-  rintro (_ | a) ha (_ | i) hi <;> try omega
-  have row : Row 1 1 := fun k _ => firstRow k (by omega)
-  have h1 : ε 1 = 1 / 2 := by norm_num [ε]
-  have h := row.lift (k := j + 2) (by omega) (rowsThreeHalves a (by omega) i (by omega))
-    (by linarith [ε_anti (show j + 2 ≤ a by omega), ε_anti (show a + 1 ≤ i by omega),
-      ε_succ a])
-    (by linarith [ε_anti (Nat.le_succ i), ε_pos (a + 1)])
-  convert h using 1
-  linarith [ε_succ (a + 1), ε_succ (j + 2), ε_succ i]
-
-/-- Use `2t + 1, 2t - 1, …, 1` fusions on successive rows.
-Their total contribution to the gap exponent is `(t + 1)²`. -/
-private theorem HasGap.triangle {x c : ℚ} {a e : ℕ} (h : HasGap x e) (r : Rows c a) (t : ℕ)
-    (ok : x = c + 1 - ε a - ε (a + 2 * t + 2) ∧ a + 2 * t + 2 ≤ e) :
-    HasGap (c + 1 - ε (a + t)) (e + (t + 1) ^ 2) := by
-  obtain ⟨rfl, he⟩ := ok
-  have step := (r a le_rfl).iterate (by omega) he (by convert h using 1; linarith [ε_succ a])
-  rw [show a + 2 * t + 2 - (a + 1) = 2 * t + 1 by omega, ε_succ (a + 2 * t + 1)] at step
-  cases t with
+/-- Lift every row in a family by fusing with the same fixed operand. -/
+private theorem Rows.lift {n p k : ℕ} {c u : ℚ} (r : Rows n c p) (pk : p ≤ k)
+    (f : ∀ {x : ℚ} {e : ℕ}, HasGap x e → c - ε k ≤ x → x + ε e ≤ c →
+      HasGap ((u + x + 1) / 2) (e + 1)) :
+    Rows n ((u + c + 1) / 2) (k + 1) := by
+  induction n generalizing c p k with
   | zero =>
-    convert step using 1
-    · simp only [mul_zero, add_zero]; linarith [ε_succ a]
-    · simp
-  | succ t =>
-    have next := HasGap.triangle step (a := a + 1) (c := c) (fun i hi => r i (by omega)) t
-      ⟨by rw [show a + 2 * (t + 1) + 1 = a + 1 + 2 * t + 2 by omega]; ring, by omega⟩
-    convert next using 1
-    · rw [show a + t.succ = a + 1 + t by omega]
-    · ring
-termination_by t
+    rw [Rows] at r ⊢
+    rintro (_ | i) hi
+    · omega
+    have h := f (r i (by omega)) (by linarith [ε_anti (show k ≤ i by omega)])
+      (by linarith [ε_anti (Nat.le_succ i)])
+    convert h using 1
+    linarith [ε_succ i]
+  | succ n ih =>
+    rw [Rows] at r ⊢
+    rintro (_ | j) hj
+    · omega
+    have le := ε_anti (show k + 1 ≤ j by omega)
+    rw [show (u + c + 1) / 2 - ε (j + 1) = (u + (c - ε j) + 1) / 2 by linarith [ε_succ j]]
+    apply ih (r j (by omega)) le_rfl
+    exact fun h lo hi => f h (by linarith [ε_succ k]) (by linarith [ε_pos j])
 
-/- To reach 11/4 we fuse the successor of 7/4 with 11/4 - ε 7.
-Work backwards to choose the triangle sizes. For `rowsSevenFourths j` we go
-  from 11/4 - ε (j + 2) - ε (j + 2*t + 5)
-  to   11/4 - ε (j + 3) - ε (j + t + 3).
-The last triangle has j = 5 and t = 0. Matching the endpoints gives
-t = 2*t' + 3 for the triangle preceding one of size parameter t'.
-This takes us back to 5/2 - ε 191. The triangle for `rowsThreeHalves`
-therefore has t = 190 and starts at 2 - ε 383. -/
+private theorem anchorRows (n : ℕ) : Rows n (2 - ε n) n := by
+  induction n with
+  | zero => norm_num [Rows, ε]; exact firstRow
+  | succ n ih =>
+    rw [Rows]
+    rintro (_ | k) hk
+    · omega
+    have row : Row 1 n := fun i _ => firstRow i (Nat.zero_le i)
+    rw [show 2 - ε (n + 1) - ε (k + 1) = (1 - ε k + (2 - ε n) + 1) / 2 by
+      linarith [ε_succ n, ε_succ k]]
+    apply ih.lift (by omega)
+    exact fun h lo hi => row.lift (by omega) h (by linarith) (by linarith)
+
+private theorem Rows.first {n p : ℕ} {c : ℚ} (r : Rows n c p) :
+    HasGap (c - ε p) (p + n + 1) := by
+  induction n generalizing c p with
+  | zero => rw [Rows] at r; exact r p le_rfl
+  | succ n ih =>
+    rw [Rows] at r
+    convert ih (r (p + 1) (by omega)) using 1
+    · linarith [ε_succ p]
+    · omega
+
+private theorem anchorGap (n : ℕ) : HasGap (2 - ε n) (2 * n + 3) := by
+  convert (anchorRows (n + 1)).first using 1
+  · linarith [ε_succ n]
+  · omega
+
+/-- A block at depth zero is a single run. At depth `n+1`, concatenate
+`d+1` blocks at depth `n`, matching their endpoints from right to left.
+`width` measures the distance between the two binary positions at the start. -/
+private def width : ℕ → ℕ → ℕ
+  | 0, d => d + 1
+  | n + 1, d => (fun i => width n i + 1)^[d + 1] 0
+
+/-- Parameters of the smaller blocks, read backwards from the last one. -/
+private def span (n d : ℕ) : ℕ := (fun i => width n i + 1)^[d] 0
+
+private theorem span_succ (n d : ℕ) : span n (d + 1) = width (n + 1) d := rfl
+
+private theorem width_step (n d : ℕ) : width (n + 1) d = width n (span n d) + 1 :=
+  Function.iterate_succ_apply' _ _ _
+
+private theorem width_gt (n d : ℕ) : d < width n d := by
+  induction n generalizing d with
+  | zero => simp [width]
+  | succ n ih =>
+    induction d with
+    | zero => rw [width_step]; omega
+    | succ d hd =>
+      rw [width_step, span_succ]
+      have := ih (width (n + 1) d)
+      omega
+
+/-- Number of fusions in a block. At depth one the runs have lengths
+`2d + 1, 2d - 1, …, 1`, so `steps 1 d = (d+1)²`. -/
+private def steps : ℕ → ℕ → ℕ
+  | 0, d => d + 1
+  | n + 1, d => ∑ i ∈ Finset.range (d + 1), steps n (span n i)
+
+/-- Transfer a gap through a whole block and count the halvings. -/
+private theorem Rows.block {n a e : ℕ} {c : ℚ} (r : Rows n c a) (d : ℕ)
+    (he : a + width n d ≤ e)
+    (h : HasGap (c + 1 - ε a - ε (a + width n d)) e) :
+    HasGap (c + 1 - ε (a + d)) (e + steps n d) := by
+  cases n with
+  | zero =>
+    rw [Rows] at r
+    simp only [width, steps] at he h ⊢
+    convert r.iterate (by omega) he h using 1
+    · rw [← Nat.add_assoc, ε_succ]; ring
+    · omega
+  | succ n =>
+    rw [Rows] at r
+    rw [width_step] at h he
+    -- The first subblock uses the family with the smallest possible index.
+    have step := Rows.block (r (a + 1) (by omega)) (span n d) (e := e) (by omega)
+      (by rw [show a + 1 + width n (span n d) = a + (width n (span n d) + 1) by omega]
+          convert h using 1; linarith [ε_succ a])
+    cases d with
+    | zero =>
+      convert step using 1
+      · simp only [span, Function.iterate_zero_apply, add_zero]; linarith [ε_succ a]
+      · simp [steps, span]
+    | succ d =>
+      rw [span_succ] at he step
+      have := width_gt n (width (n + 1) d)
+      have tail := Rows.block (n := n + 1) (a := a + 1) (c := c)
+        (by rw [Rows]; exact fun j hj => r j (by omega)) d
+        (e := e + steps n (width (n + 1) d)) (by omega) (by convert step using 1; ring)
+      convert tail using 1
+      · rw [show a + d.succ = a + 1 + d by omega]
+      · rw [steps, steps, Finset.sum_range_succ, span_succ]; omega
+termination_by (n, d)
+decreasing_by all_goals subst_vars; decreasing_tactic
+
+/-! ## Gaps at and below three -/
+
+/-- If `x` has gap `ε k`, fuse its successor with `x + 1 - ε k` to reach `x + 1`.
+The gap at the latter input is halved, provided it is at most `ε k`. -/
+private theorem HasGap.succ {x : ℚ} {k e : ℕ} (h : HasGap x k) (hk : 0 < k)
+    (he : k ≤ e) (ha : HasGap (x + 1 - ε k) e) : HasGap (x + 1) (e + 1) := by
+  have s := liftPair_spec 0 h ha h
+  simp only [liftPair, add_sub_cancel_left, pow_zero, div_one, show (2 : ℚ) - 1 = 1 by norm_num,
+    one_mul] at s
+  rw [if_pos] at s
+  · unfold HasGap
+    convert s using 2 <;> linarith [ε_succ e]
+  · have hp := ε_pos e
+    have ht := ε_anti he
+    have hs : ε k ≤ 1 / 2 := (ε_anti hk).trans_eq (by norm_num [ε])
+    refine ⟨Or.inl trivial, abs_lt.mpr ⟨?_, ?_⟩, abs_lt.mpr ⟨?_, ?_⟩, ?_, ?_⟩ <;> linarith
+
+/-- Gap exponent at `3 - ε n - ε (n + d)`. The starting point of each block
+at level `n + 1` is the endpoint of a block at level `n`. -/
+private def exponent : ℕ → ℕ → ℕ
+  | 0, d => 2 * d + 3
+  | n + 1, d => exponent n (width (n + 1) d + 1) + steps (n + 1) d
+
+private theorem exponent_ge (n d : ℕ) : n + d ≤ exponent n d := by
+  induction n generalizing d with
+  | zero => rw [exponent]; omega
+  | succ n ih =>
+    rw [exponent]
+    have := ih (width (n + 1) d + 1)
+    have := width_gt (n + 1) d
+    omega
+
+private theorem checkpoint (n d : ℕ) :
+    HasGap (3 - ε n - ε (n + d)) (exponent n d) := by
+  induction n generalizing d with
+  | zero =>
+    have h0 : ε 0 = 1 := by norm_num [ε]
+    have h := firstRow.iterate (k := d + 1) (e := d + 2) (by omega) (by omega)
+      (by convert firstRow (d + 1) (by omega) using 1; linarith)
+    convert h using 1
+    · rw [Nat.zero_add]; linarith [ε_succ d]
+    · rw [exponent]; omega
+  | succ n ih =>
+    rw [exponent]
+    have h := (anchorRows (n + 1)).block d (e := exponent n (width (n + 1) d + 1))
+      (by have := exponent_ge n (width (n + 1) d + 1); omega)
+      (by convert ih (width (n + 1) d + 1) using 1
+          rw [show n + 1 + width (n + 1) d = n + (width (n + 1) d + 1) by omega]
+          linarith [ε_succ n])
+    convert h using 1
+    ring
+
+/-- The gap at `2 - ε n` is `ε (2*n + 3)`. Thus the final fusion starts
+at the checkpoint with `n + d = 2*n + 3`. -/
+private theorem gapBelowThree (n : ℕ) :
+    HasGap (3 - ε n) (exponent n (n + 3) + 1) := by
+  have h := (anchorGap n).succ (e := exponent n (n + 3)) (by omega)
+    (by have := exponent_ge n (n + 3); omega)
+    (by convert checkpoint n (n + 3) using 1; rw [show 2 * n + 3 = n + (n + 3) by omega]; ring)
+  convert h using 1
+  ring
+
 example : m (11 / 4) = 1 / 2 ^ 48804 := by
-  have h := firstRow.iterate (k := 384) (e := 385) (by decide) (by decide)
-    (by convert firstRow 384 (by decide) using 1; decide +kernel)
-  have h := h.triangle rowsThreeHalves 190 (by decide +kernel)
-  have h := h.triangle (rowsSevenFourths 0) 93 (by decide +kernel)
-  have h := h.triangle (rowsSevenFourths 1) 45 (by decide +kernel)
-  have h := h.triangle (rowsSevenFourths 2) 21 (by decide +kernel)
-  have h := h.triangle (rowsSevenFourths 3) 9 (by decide +kernel)
-  have h := h.triangle (rowsSevenFourths 4) 3 (by decide +kernel)
-  have h := h.triangle (rowsSevenFourths 5) 0 (by decide +kernel)
-  have xy := bracket_spec 8 (7 / 4)
-  apply gap_of_consecutive
-  convert liftPair_spec 0 xy h xy using 1
-  decide +kernel
+  have h := gapBelowThree 2
+  rw [show 3 - ε 2 = 11 / 4 by decide +kernel,
+      show exponent 2 (2 + 3) + 1 = 48804 by decide +kernel] at h
+  exact gap_of_consecutive _ _ h
+
+/-- The gap at `2` is `ε 10`, so one more fusion takes us from `3 - ε 10` to `3`. -/
+private theorem valueThree : m 3 = 1 / 2 ^ (exponent 10 13 + 2) := by
+  have two : HasGap 2 10 := by
+    convert gapBelowThree 0 using 1 <;> decide +kernel
+  have g := gapBelowThree 10
+  rw [show (3 : ℚ) = 2 + 1 by norm_num] at g
+  have le := (Nat.le_add_right 10 (10 + 3)).trans (exponent_ge 10 (10 + 3))
+  have h := two.succ (by decide) (le.trans (Nat.le_add_right _ 1)) g
+  rw [show (2 : ℚ) + 1 = 3 by norm_num, show 10 + 3 = 13 by rfl] at h
+  rw [Nat.add_assoc (exponent 10 13), show (1 : ℕ) + 1 = 2 by rfl] at h
+  exact gap_of_consecutive _ _ h
+
+/-! ## Nine Knuth arrows
+
+Mathlib numbers the hyperoperations starting with successor, so operation
+`r + 2` is Knuth's operation with `r` arrows (zero arrows for multiplication).
+The width recurrence has the same pattern of iteration. -/
+
+private theorem arrow_le (r d : ℕ) :
+    ∀ k ≤ d + 2, hyperoperation (r + 2) 2 k ≤ width (r + 1) d + 2 := by
+  induction r generalizing d with
+  | zero =>
+    intro k hk
+    rw [hyperoperation_two, width]
+    change 2 * k ≤ (· + 2)^[d + 1] 0 + 2
+    rw [add_right_iterate_apply, smul_eq_mul]; omega
+  | succ r ih =>
+    induction d with
+    | zero =>
+      rw [width_step]
+      have := width_gt (r + 1) (span (r + 1) 0)
+      intro k hk
+      interval_cases k
+      · rw [hyperoperation_ge_three_eq_one]; omega
+      · rw [hyperoperation_ge_two_eq_self (r + 1)]; omega
+      · rw [hyperoperation_two_two_eq_four]; omega
+    | succ d h =>
+      rw [width_step]
+      rintro (_ | k) hk
+      · rw [hyperoperation_ge_three_eq_one]; omega
+      · rw [hyperoperation_recursion (r + 2)]
+        exact (ih _ _ (h k (by omega))).trans (Nat.le_succ _)
+
+/-- Unfold the exponent twice. The two widths dominate the inner and
+outer operations in one step of the hyperoperation recursion. -/
+private theorem exponent_gt (r d : ℕ) :
+    hyperoperation (r + 3) 2 (d + 3) < exponent (r + 2) d + 2 := by
+  rw [hyperoperation_recursion (r + 2) 2 (d + 2), exponent, exponent]
+  have h : hyperoperation (r + 3) 2 (d + 2) ≤ width (r + 2) d + 2 := arrow_le (r + 1) d _ le_rfl
+  have := arrow_le r (width (r + 2) d + 1) (hyperoperation (r + 3) 2 (d + 2)) (by omega)
+  have := exponent_ge r (width (r + 1) (width (r + 2) d + 1) + 1)
+  simp only [Nat.add_assoc, Nat.reduceAdd]; omega
+
+example : ∃ D : ℕ, m 3 = 1 / 2 ^ D ∧ hyperoperation 11 2 16 < D := by
+  refine ⟨_, valueThree, ?_⟩
+  have h := exponent_gt 8 13
+  rw [show 8 + 3 = 11 by rfl, show 13 + 3 = 16 by rfl, show 8 + 2 = 10 by rfl] at h
+  exact h
 
 end FusibleNumber
