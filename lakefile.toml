@@ -5,6 +5,7 @@ defaultTargets = ["FusibleNumber"]
 [leanOptions]
 autoImplicit = false
 relaxedAutoImplicit = false
+warningAsError = true
 
 [[require]]
 name = "mathlib"
@@ -13,3 +14,4 @@ rev = "v4.33.1"
 
 [[lean_lib]]
 name = "FusibleNumber"
+globs = ["FusibleNumber.*"]
